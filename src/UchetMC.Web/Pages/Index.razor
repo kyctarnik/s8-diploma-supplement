@@ -1,0 +1,62 @@
+@page "/"
+@attribute [Authorize]
+
+<PageTitle>Главное меню — АИС «УчётМЦ»</PageTitle>
+
+<h1 class="h3 mb-4">Главное меню</h1>
+
+<AuthorizeView>
+    <Authorized>
+        <p class="text-muted">
+            Здравствуйте, @context.User.FindFirst("FullName")?.Value.
+            Ваша роль: <strong>@context.User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value</strong>.
+        </p>
+
+        <div class="row g-3">
+            <AuthorizeView Roles="@AppRoles.Operators"
+                           Context="op">
+                <MenuCard Title="Поступление"
+                          Description="Оприходование МЦ по документу"
+                          Link="receive"
+                          Icon="oi-plus" />
+                <MenuCard Title="Перемещение"
+                          Description="Передача МЦ между подразделениями"
+                          Link="move"
+                          Icon="oi-transfer" />
+                <MenuCard Title="Списание"
+                          Description="Списание МЦ по акту"
+                          Link="writeoff"
+                          Icon="oi-trash" />
+            </AuthorizeView>
+
+            <AuthorizeView Roles="@($"{AppRoles.Administrator},{AppRoles.Accountant},{AppRoles.ResponsiblePerson}")"
+                           Context="inv">
+                <MenuCard Title="Инвентаризация"
+                          Description="Сверка фактических остатков"
+                          Link="inventory"
+                          Icon="oi-spreadsheet" />
+            </AuthorizeView>
+
+            <AuthorizeView Roles="@AppRoles.ReferenceEditors"
+                           Context="refs">
+                <MenuCard Title="Справочники"
+                          Description="Ведение нормативно-справочных данных"
+                          Link="references"
+                          Icon="oi-book" />
+            </AuthorizeView>
+
+            <MenuCard Title="Отчёты"
+                      Description="Остатки, движение, износ, расхождения"
+                      Link="reports"
+                      Icon="oi-bar-chart" />
+
+            <AuthorizeView Roles="@($"{AppRoles.Administrator},{AppRoles.Accountant},{AppRoles.Auditor}")"
+                           Context="aud">
+                <MenuCard Title="Журнал аудита"
+                          Description="История операций движения"
+                          Link="audit"
+                          Icon="oi-clipboard" />
+            </AuthorizeView>
+        </div>
+    </Authorized>
+</AuthorizeView>

@@ -1,0 +1,39 @@
+# Пайплайн GitLab CI/CD для АИС «УчётМЦ».
+# Этапы: восстановление и сборка → публикация образа приложения.
+
+stages:
+  - build
+  - publish
+
+variables:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  PROJECT: "src/UchetMC.Web/UchetMC.Web.csproj"
+
+# Сборка и проверка компиляции на .NET 8 SDK.
+build:
+  stage: build
+  image: mcr.microsoft.com/dotnet/sdk:8.0
+  script:
+    - dotnet restore "$PROJECT"
+    - dotnet build "$PROJECT" -c Release --no-restore
+  artifacts:
+    paths:
+      - src/UchetMC.Web/bin/Release/
+    expire_in: 1 day
+
+# Сборка и публикация Docker-образа приложения в реестр GitLab.
+docker-image:
+  stage: publish
+  image: docker:27
+  services:
+    - docker:27-dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - docker build -f src/UchetMC.Web/Dockerfile -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA" .
+    - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'

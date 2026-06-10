@@ -1,0 +1,258 @@
+@page "/references"
+@attribute [Authorize(Roles = AppRoles.ReferenceEditors)]
+@inject ReferenceService Reference
+@inject MaterialAssetService Assets
+
+<PageTitle>Справочники — АИС «УчётМЦ»</PageTitle>
+
+<h1 class="h3 mb-4">Справочники</h1>
+
+<ul class="nav nav-tabs mb-3">
+    @foreach (var t in tabs)
+    {
+        <li class="nav-item">
+            <button class="nav-link @(tab == t ? "active" : null)" @onclick="() => tab = t">@t</button>
+        </li>
+    }
+</ul>
+
+<OperationResult Message="@message" Error="@error" />
+
+@if (tab == "Материальные ценности")
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <h2 class="h6">Добавить МЦ (через usp_ДобавитьМЦ)</h2>
+            <div class="row g-2">
+                <div class="col-md-3"><input class="form-control" placeholder="Инв. номер" @bind="newAsset.InventoryNumber" /></div>
+                <div class="col-md-3"><input class="form-control" placeholder="Наименование" @bind="newAsset.Name" /></div>
+                <div class="col-md-2">
+                    <select class="form-select" @bind="newAsset.CategoryId">
+                        <option value="0">Категория…</option>
+                        @foreach (var c in categories)
+                        {
+                            <option value="@c.Id">@c.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <select class="form-select" @bind="newAsset.UnitId">
+                        <option value="0">Единица…</option>
+                        @foreach (var u in units)
+                        {
+                            <option value="@u.Id">@u.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-1"><input type="number" class="form-control" placeholder="Цена" @bind="newAsset.BookValue" /></div>
+                <div class="col-md-1"><input type="number" class="form-control" placeholder="Срок" @bind="newAsset.ServiceLifeMonths" /></div>
+            </div>
+            <button class="btn btn-primary mt-2" @onclick="AddAssetAsync">Добавить</button>
+        </div>
+    </div>
+
+    <table class="table table-sm table-striped">
+        <thead><tr><th>Инв. номер</th><th>Наименование</th><th>Категория</th><th>Единица</th><th class="text-end">Стоимость</th><th>Статус</th></tr></thead>
+        <tbody>
+            @foreach (var a in assets)
+            {
+                <tr>
+                    <td>@a.InventoryNumber</td>
+                    <td>@a.Name</td>
+                    <td>@a.Category?.Name</td>
+                    <td>@a.Unit?.Name</td>
+                    <td class="text-end">@a.BookValue.ToString("N2")</td>
+                    <td>@a.Status</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+else if (tab == "Поставщики")
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="row g-2">
+                <div class="col-md-5"><input class="form-control" placeholder="Наименование" @bind="newSupplier.Name" /></div>
+                <div class="col-md-3"><input class="form-control" placeholder="ИНН" @bind="newSupplier.Inn" /></div>
+                <div class="col-md-2"><input class="form-control" placeholder="КПП" @bind="newSupplier.Kpp" /></div>
+                <div class="col-md-2"><button class="btn btn-primary w-100" @onclick="AddSupplierAsync">Добавить</button></div>
+            </div>
+        </div>
+    </div>
+    <table class="table table-sm table-striped">
+        <thead><tr><th>Наименование</th><th>ИНН</th><th>КПП</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var s in suppliers)
+            {
+                <tr>
+                    <td>@s.Name</td><td>@s.Inn</td><td>@s.Kpp</td>
+                    <td class="text-end"><button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteSupplierAsync(s)">Удалить</button></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+else if (tab == "Категории")
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="row g-2">
+                <div class="col-md-6"><input class="form-control" placeholder="Наименование" @bind="newCategory.Name" /></div>
+                <div class="col-md-3"><input class="form-control" placeholder="Код ОКОФ" @bind="newCategory.OkofCode" /></div>
+                <div class="col-md-2"><input type="number" class="form-control" placeholder="Срок, мес" @bind="newCategory.ServiceLifeMonths" /></div>
+                <div class="col-md-1"><button class="btn btn-primary w-100" @onclick="AddCategoryAsync">+</button></div>
+            </div>
+        </div>
+    </div>
+    <table class="table table-sm table-striped">
+        <thead><tr><th>Наименование</th><th>Код ОКОФ</th><th class="text-end">Срок, мес</th></tr></thead>
+        <tbody>
+            @foreach (var c in categories)
+            {
+                <tr><td>@c.Name</td><td>@c.OkofCode</td><td class="text-end">@c.ServiceLifeMonths</td></tr>
+            }
+        </tbody>
+    </table>
+}
+else if (tab == "Единицы")
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="row g-2">
+                <div class="col-md-6"><input class="form-control" placeholder="Наименование" @bind="newUnit.Name" /></div>
+                <div class="col-md-4"><input class="form-control" placeholder="Код ОКЕИ" @bind="newUnit.OkeiCode" /></div>
+                <div class="col-md-2"><button class="btn btn-primary w-100" @onclick="AddUnitAsync">Добавить</button></div>
+            </div>
+        </div>
+    </div>
+    <table class="table table-sm table-striped">
+        <thead><tr><th>Наименование</th><th>Код ОКЕИ</th></tr></thead>
+        <tbody>
+            @foreach (var u in units)
+            {
+                <tr><td>@u.Name</td><td>@u.OkeiCode</td></tr>
+            }
+        </tbody>
+    </table>
+}
+else if (tab == "Подразделения")
+{
+    <table class="table table-sm table-striped">
+        <thead><tr><th>Наименование</th><th>Код</th><th>Тип</th></tr></thead>
+        <tbody>
+            @foreach (var d in departments)
+            {
+                <tr><td>@d.Name</td><td>@d.Code</td><td>@d.Type</td></tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private readonly string[] tabs =
+        { "Материальные ценности", "Поставщики", "Категории", "Единицы", "Подразделения" };
+    private string tab = "Материальные ценности";
+
+    private string? message;
+    private string? error;
+
+    private List<MaterialAsset> assets = new();
+    private List<Supplier> suppliers = new();
+    private List<AssetCategory> categories = new();
+    private List<UnitOfMeasure> units = new();
+    private List<Department> departments = new();
+
+    private MaterialAsset newAsset = new();
+    private Supplier newSupplier = new();
+    private AssetCategory newCategory = new();
+    private UnitOfMeasure newUnit = new();
+
+    protected override async Task OnInitializedAsync() => await RefreshAsync();
+
+    private async Task RefreshAsync()
+    {
+        assets = await Reference.MaterialAssetsAsync();
+        suppliers = await Reference.SuppliersAsync();
+        categories = await Reference.CategoriesAsync();
+        units = await Reference.UnitsAsync();
+        departments = await Reference.DepartmentsAsync();
+    }
+
+    private async Task AddAssetAsync()
+    {
+        message = null; error = null;
+        if (newAsset.CategoryId == 0 || newAsset.UnitId == 0
+            || string.IsNullOrWhiteSpace(newAsset.InventoryNumber))
+        {
+            error = "Заполните инв. номер, категорию и единицу.";
+            return;
+        }
+        try
+        {
+            var id = await Assets.AddAsync(newAsset.InventoryNumber, newAsset.Name,
+                newAsset.CategoryId, newAsset.UnitId, newAsset.BookValue,
+                newAsset.ServiceLifeMonths == 0 ? 60 : newAsset.ServiceLifeMonths);
+            message = $"МЦ добавлена (ИД = {id}).";
+            newAsset = new();
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            // Перехват THROW 50003 (дубль инвентарного номера) и иных ошибок СУБД.
+            error = ex.Message;
+        }
+    }
+
+    private async Task AddSupplierAsync()
+    {
+        message = null; error = null;
+        try
+        {
+            await Reference.AddAsync(newSupplier);
+            newSupplier = new();
+            await RefreshAsync();
+            message = "Поставщик добавлен.";
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task DeleteSupplierAsync(Supplier supplier)
+    {
+        message = null; error = null;
+        try
+        {
+            await Reference.DeleteAsync(supplier);
+            await RefreshAsync();
+            message = "Поставщик удалён.";
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task AddCategoryAsync()
+    {
+        message = null; error = null;
+        try
+        {
+            if (newCategory.ServiceLifeMonths == 0) newCategory.ServiceLifeMonths = 60;
+            await Reference.AddAsync(newCategory);
+            newCategory = new();
+            await RefreshAsync();
+            message = "Категория добавлена.";
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task AddUnitAsync()
+    {
+        message = null; error = null;
+        try
+        {
+            await Reference.AddAsync(newUnit);
+            newUnit = new();
+            await RefreshAsync();
+            message = "Единица добавлена.";
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+}

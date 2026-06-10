@@ -1,0 +1,120 @@
+<div class="top-row ps-3 navbar navbar-dark">
+    <div class="container-fluid">
+        <a class="navbar-brand"
+           href="">АИС «УчётМЦ»</a>
+        <button title="Меню навигации"
+                class="navbar-toggler"
+                @onclick="ToggleNavMenu">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+    </div>
+</div>
+
+<div class="@NavMenuCssClass"
+     @onclick="ToggleNavMenu">
+    <nav class="flex-column">
+        <AuthorizeView>
+            <Authorized>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link"
+                             href=""
+                             Match="NavLinkMatch.All">
+                        <span class="oi oi-home"
+                              aria-hidden="true"></span> Главное меню
+                    </NavLink>
+                </div>
+
+                @* Операции движения — администратор и бухгалтер *@
+                <AuthorizeView Roles="@AppRoles.Operators"
+                               Context="op">
+                    <div class="nav-section px-3 text-uppercase small text-white-50 mt-2">Операции</div>
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link"
+                                 href="receive">
+                            <span class="oi oi-plus"
+                                  aria-hidden="true"></span> Поступление
+                        </NavLink>
+                    </div>
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link"
+                                 href="move">
+                            <span class="oi oi-transfer"
+                                  aria-hidden="true"></span> Перемещение
+                        </NavLink>
+                    </div>
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link"
+                                 href="writeoff">
+                            <span class="oi oi-trash"
+                                  aria-hidden="true"></span> Списание
+                        </NavLink>
+                    </div>
+                </AuthorizeView>
+
+                @* Инвентаризация — администратор, бухгалтер и МОЛ *@
+                <AuthorizeView Roles="@($"{AppRoles.Administrator},{AppRoles.Accountant},{AppRoles.ResponsiblePerson}")"
+                               Context="inv">
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link"
+                                 href="inventory">
+                            <span class="oi oi-spreadsheet"
+                                  aria-hidden="true"></span> Инвентаризация
+                        </NavLink>
+                    </div>
+                </AuthorizeView>
+
+                @* Справочники — администратор и бухгалтер *@
+                <AuthorizeView Roles="@AppRoles.ReferenceEditors"
+                               Context="refs">
+                    <div class="nav-section px-3 text-uppercase small text-white-50 mt-2">Данные</div>
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link"
+                                 href="references">
+                            <span class="oi oi-book"
+                                  aria-hidden="true"></span> Справочники
+                        </NavLink>
+                    </div>
+                </AuthorizeView>
+
+                @* Отчёты — доступны всем ролям *@
+                <div class="nav-section px-3 text-uppercase small text-white-50 mt-2">Отчётность</div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link"
+                             href="reports">
+                        <span class="oi oi-bar-chart"
+                              aria-hidden="true"></span> Отчёты
+                    </NavLink>
+                </div>
+
+                @* Журнал аудита — администратор, бухгалтер, аудитор *@
+                <AuthorizeView Roles="@($"{AppRoles.Administrator},{AppRoles.Accountant},{AppRoles.Auditor}")"
+                               Context="aud">
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link"
+                                 href="audit">
+                            <span class="oi oi-clipboard"
+                                  aria-hidden="true"></span> Журнал аудита
+                        </NavLink>
+                    </div>
+                </AuthorizeView>
+            </Authorized>
+            <NotAuthorized>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link"
+                             href="login">
+                        <span class="oi oi-account-login"
+                              aria-hidden="true"></span> Вход
+                    </NavLink>
+                </div>
+            </NotAuthorized>
+        </AuthorizeView>
+    </nav>
+</div>
+
+@code {
+    private bool collapseNavMenu = true;
+
+    private string? NavMenuCssClass => collapseNavMenu ? "collapse" : null;
+
+    private void ToggleNavMenu() => collapseNavMenu = !collapseNavMenu;
+}

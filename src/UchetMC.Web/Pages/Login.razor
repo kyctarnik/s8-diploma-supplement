@@ -1,0 +1,91 @@
+@page "/login"
+@inject AuthService Auth
+@inject SessionAuthProvider AuthProvider
+@inject NavigationManager Nav
+
+<PageTitle>Вход — АИС «УчётМЦ»</PageTitle>
+
+<div class="row justify-content-center mt-5">
+    <div class="col-md-5">
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <h1 class="h4 mb-3 text-center">Вход в систему</h1>
+
+                <EditForm Model="@model"
+                          OnValidSubmit="SignInAsync">
+                    <DataAnnotationsValidator />
+
+                    <div class="mb-3">
+                        <label class="form-label">Логин</label>
+                        <InputText class="form-control"
+                                   @bind-Value="model.Login"
+                                   autocomplete="username" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Пароль</label>
+                        <InputText type="password"
+                                   class="form-control"
+                                   @bind-Value="model.Password"
+                                   autocomplete="current-password" />
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(error))
+                    {
+                        <div class="alert alert-danger py-2">@error</div>
+                    }
+
+                    <button class="btn btn-primary w-100"
+                            type="submit"
+                            disabled="@busy">
+                        @(busy ? "Проверка…" : "Войти")
+                    </button>
+                </EditForm>
+
+                <p class="text-muted small mt-3 mb-0">
+                    Демонстрационные учётные записи курсовой работы:
+                    <code>admin / Admin#2026</code>, <code>buh / Buh#2026</code>, <code>mol / Mol#2026</code>.
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private readonly LoginModel model = new();
+    private string? error;
+    private bool busy;
+
+    private async Task SignInAsync()
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            var session = await Auth.ValidateAsync(model.Login, model.Password);
+            if (session is null)
+            {
+                error = "Неверный логин или пароль, либо учётная запись отключена.";
+                return;
+            }
+            await AuthProvider.SignInAsync(session);
+            Nav.NavigateTo("/", forceLoad: false);
+        }
+        catch (Exception ex)
+        {
+            error = "Ошибка подключения к базе данных: " + ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private sealed class LoginModel
+    {
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Укажите логин")]
+        public string Login { get; set; } = string.Empty;
+
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Укажите пароль")]
+        public string Password { get; set; } = string.Empty;
+    }
+}

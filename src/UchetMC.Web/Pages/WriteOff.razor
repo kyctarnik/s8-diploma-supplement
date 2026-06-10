@@ -1,0 +1,242 @@
+@page "/writeoff"
+@attribute [Authorize(Roles = AppRoles.Operators)]
+@inject ReferenceService Reference
+@inject MovementService Movement
+@inject IDbContextFactory<AppDbContext> DbFactory
+
+<PageTitle>Списание — АИС «УчётМЦ»</PageTitle>
+
+<h1 class="h3 mb-4">Списание по акту</h1>
+
+@if (loading)
+{
+    <p>Загрузка справочников…</p>
+}
+else
+{
+    <div class="row">
+        <div class="col-lg-7">
+            <EditForm Model="@model"
+                      OnValidSubmit="SubmitAsync">
+                <DataAnnotationsValidator />
+                <div class="row g-2">
+                    <div class="col-md-6">
+                        <label class="form-label">Шаг 1. Откуда (подразделение)</label>
+                        <InputSelect class="form-select"
+                                     @bind-Value="model.FromDepartmentId"
+                                     @bind-Value:after="OnFromChangedAsync">
+                            <option value="0">— выберите —</option>
+                            @foreach (var d in departments)
+                            {
+                                <option value="@d.Id">@d.Name</option>
+                            }
+                        </InputSelect>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Шаг 2. Материальная ценность</label>
+                        <InputSelect class="form-select"
+                                     @bind-Value="model.AssetId"
+                                     @bind-Value:after="OnAssetChanged"
+                                     disabled="@(model.FromDepartmentId == 0)">
+                            <option value="0">— выберите —</option>
+                            @foreach (var a in availableAssets)
+                            {
+                                <option value="@a.Id">@a.InventoryNumber — @a.Name (остаток: @a.Quantity)</option>
+                            }
+                        </InputSelect>
+                        @if (model.FromDepartmentId != 0 && availableAssets.Count == 0)
+                        {
+                            <div class="form-text text-warning">В выбранном подразделении нет МЦ с остатком.</div>
+                        }
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Количество</label>
+                        <InputNumber class="form-control"
+                                     @bind-Value="model.Quantity"
+                                     disabled="@(model.AssetId == 0)" />
+                        @if (model.AssetId != 0)
+                        {
+                            <div class="form-text">Доступно: @AvailableQuantity</div>
+                        }
+                    </div>
+                    <div class="col-md-8">
+                        <label class="form-label">МОЛ</label>
+                        <InputSelect class="form-select"
+                                     @bind-Value="model.ResponsiblePersonId"
+                                     disabled="@(model.AssetId == 0)">
+                            <option value="0">— выберите —</option>
+                            @foreach (var m in responsiblePersons)
+                            {
+                                <option value="@m.Id">@m.Employee?.FullName</option>
+                            }
+                        </InputSelect>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Номер акта</label>
+                        <InputText class="form-control"
+                                   @bind-Value="model.ActNumber"
+                                   disabled="@(model.AssetId == 0)" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Дата</label>
+                        <InputDate class="form-control"
+                                   @bind-Value="model.Date"
+                                   disabled="@(model.AssetId == 0)" />
+                    </div>
+                    <div class="col-md-12">
+                        <label class="form-label">Причина</label>
+                        <InputText class="form-control"
+                                   @bind-Value="model.Reason"
+                                   disabled="@(model.AssetId == 0)" />
+                    </div>
+                </div>
+                <button class="btn btn-danger mt-3"
+                        type="submit"
+                        disabled="@busy">Списать</button>
+            </EditForm>
+        </div>
+
+        <div class="col-lg-5">
+            <OperationResult Message="@message"
+                             Error="@error" />
+            @if (status is not null)
+            {
+                <p class="mt-2">Текущий статус объекта: <strong>@status</strong></p>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool loading = true;
+    private bool busy;
+    private string? message;
+    private string? error;
+    private string? status;
+
+    private List<Department> departments = new();
+    private List<ResponsiblePerson> responsiblePersons = new();
+    private List<AvailableAsset> availableAssets = new();
+
+    private readonly WriteOffModel model = new();
+
+    // Доступный остаток выбранной МЦ в подразделении-источнике.
+    private decimal AvailableQuantity =>
+        availableAssets.FirstOrDefault(a => a.Id == model.AssetId)?.Quantity ?? 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        departments = await Reference.DepartmentsAsync();
+        responsiblePersons = await Reference.ActiveResponsiblePersonsAsync();
+        loading = false;
+    }
+
+    // Шаг 1: сменили «Откуда» — сбрасываем выбор МЦ и грузим доступные остатки.
+    private async Task OnFromChangedAsync()
+    {
+        model.AssetId = 0;
+        message = null;
+        error = null;
+        status = null;
+        await LoadAvailableAsync();
+    }
+
+    // Шаг 2: сменили МЦ — подгоняем количество под доступный остаток.
+    private void OnAssetChanged()
+    {
+        message = null;
+        error = null;
+        if (model.AssetId != 0 && (model.Quantity <= 0 || model.Quantity > AvailableQuantity))
+        {
+            model.Quantity = AvailableQuantity > 0 ? 1 : 0;
+        }
+    }
+
+    // Загрузка МЦ с остатком > 0 в выбранном подразделении-источнике.
+    private async Task LoadAvailableAsync()
+    {
+        if (model.FromDepartmentId == 0)
+        {
+            availableAssets = new();
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        availableAssets = await db.Balances
+            .Where(o => o.DepartmentId == model.FromDepartmentId && o.Quantity > 0)
+            .Join(db.MaterialAssets,
+                  o => o.AssetId,
+                  a => a.Id,
+                  (o, a) => new AvailableAsset
+                  {
+                      Id = a.Id,
+                      InventoryNumber = a.InventoryNumber,
+                      Name = a.Name,
+                      Quantity = o.Quantity
+                  })
+            .OrderBy(x => x.Name)
+            .ToListAsync();
+    }
+
+    private async Task SubmitAsync()
+    {
+        message = null; error = null; status = null;
+        if (model.FromDepartmentId == 0) { error = "Сначала выберите подразделение «Откуда»."; return; }
+        if (model.AssetId == 0) { error = "Выберите материальную ценность."; return; }
+        if (model.ResponsiblePersonId == 0) { error = "Выберите МОЛ."; return; }
+        if (model.Quantity <= 0) { error = "Количество должно быть больше нуля."; return; }
+        if (model.Quantity > AvailableQuantity) { error = $"Недостаточно остатка: доступно {AvailableQuantity}."; return; }
+
+        busy = true;
+        try
+        {
+            await Movement.WriteOffAsync(model.AssetId, model.Quantity, model.FromDepartmentId,
+                model.ResponsiblePersonId, model.ActNumber, model.Date, model.Reason);
+            message = "Списание проведено. Создан акт, остаток уменьшен.";
+            status = await GetStatusAsync(model.AssetId);
+
+            // Обновляем список доступных МЦ источника; снимаем выбор, если остаток обнулился.
+            await LoadAvailableAsync();
+            if (availableAssets.All(a => a.Id != model.AssetId))
+            {
+                model.AssetId = 0;
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task<string?> GetStatusAsync(int assetId)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        return await db.MaterialAssets.Where(m => m.Id == assetId)
+            .Select(m => m.Status).FirstOrDefaultAsync();
+    }
+
+    private sealed class WriteOffModel
+    {
+        public int AssetId { get; set; }
+        public decimal Quantity { get; set; } = 1;
+        public int FromDepartmentId { get; set; }
+        public int ResponsiblePersonId { get; set; }
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Укажите номер акта")]
+        public string ActNumber { get; set; } = string.Empty;
+        public DateTime Date { get; set; } = DateTime.Today;
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Укажите причину")]
+        public string Reason { get; set; } = string.Empty;
+    }
+
+    private sealed class AvailableAsset
+    {
+        public int Id { get; set; }
+        public string InventoryNumber { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public decimal Quantity { get; set; }
+    }
+}

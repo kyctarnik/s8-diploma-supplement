@@ -1,0 +1,151 @@
+@page "/reports"
+@attribute [Authorize]
+@inject ReportService ReportSvc
+@inject ReferenceService Reference
+
+<PageTitle>Отчёты — АИС «УчётМЦ»</PageTitle>
+
+<h1 class="h3 mb-4">Отчёты</h1>
+
+<ul class="nav nav-tabs mb-3">
+    @foreach (var t in tabs)
+    {
+        <li class="nav-item">
+            <button class="nav-link @(tab == t ? "active" : null)" @onclick="() => SwitchTabAsync(t)">@t</button>
+        </li>
+    }
+</ul>
+
+@if (tab == "Остатки по подразделению")
+{
+    <div class="row g-2 align-items-end mb-3">
+        <div class="col-md-5">
+            <label class="form-label">Подразделение</label>
+            <select class="form-select" @bind="departmentId">
+                <option value="0">— выберите —</option>
+                @foreach (var d in departments)
+                {
+                    <option value="@d.Id">@d.Name</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <button class="btn btn-primary" @onclick="LoadBalancesAsync">Сформировать</button>
+        </div>
+    </div>
+
+    @if (balances is not null)
+    {
+        <p>Суммарная стоимость остатков: <strong>@totalValue.ToString("N2") ₽</strong></p>
+        <table class="table table-sm table-striped">
+            <thead><tr><th>Инв. номер</th><th>Наименование</th><th>Категория</th><th class="text-end">Кол-во</th><th class="text-end">Стоимость остатка</th></tr></thead>
+            <tbody>
+                @foreach (var b in balances)
+                {
+                    <tr><td>@b.InventoryNumber</td><td>@b.Name</td><td>@b.Category</td><td class="text-end">@b.Quantity</td><td class="text-end">@b.BalanceValue.ToString("N2")</td></tr>
+                }
+            </tbody>
+        </table>
+    }
+}
+else if (tab == "Ведомость движения")
+{
+    <table class="table table-sm table-striped">
+        <thead><tr><th>Дата</th><th>Тип</th><th>Инв. номер</th><th>Наименование</th><th>Откуда</th><th>Куда</th><th>МОЛ</th></tr></thead>
+        <tbody>
+            @foreach (var m in movements)
+            {
+                <tr>
+                    <td>@m.OperationDate.ToString("dd.MM.yyyy HH:mm")</td>
+                    <td>@m.OperationType</td>
+                    <td>@m.InventoryNumber</td>
+                    <td>@m.Name</td>
+                    <td>@m.From</td>
+                    <td>@m.To</td>
+                    <td>@m.ResponsiblePerson</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+else if (tab == "Расхождения инвентаризации")
+{
+    <table class="table table-sm table-striped">
+        <thead><tr><th>Инвентаризация</th><th>Подразделение</th><th>Инв. номер</th><th>Наименование</th><th class="text-end">Учёт</th><th class="text-end">Факт</th><th class="text-end">Расхождение</th></tr></thead>
+        <tbody>
+            @foreach (var v in variances)
+            {
+                <tr class="@(v.Variance != 0 ? "table-warning" : null)">
+                    <td>@v.Inventory</td><td>@v.Department</td><td>@v.InventoryNumber</td><td>@v.Name</td>
+                    <td class="text-end">@v.AccountedQuantity</td><td class="text-end">@v.ActualQuantity</td><td class="text-end">@v.Variance</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+else if (tab == "Износ и остаточная стоимость")
+{
+    <table class="table table-sm table-striped">
+        <thead><tr><th>Инв. номер</th><th>Наименование</th><th class="text-end">Балансовая</th><th class="text-end">Мес.</th><th class="text-end">Срок</th><th class="text-end">Износ, %</th><th class="text-end">Остаточная</th></tr></thead>
+        <tbody>
+            @foreach (var d in depreciation)
+            {
+                <tr><td>@d.InventoryNumber</td><td>@d.Name</td><td class="text-end">@d.BookValue.ToString("N2")</td><td class="text-end">@d.MonthsInService</td><td class="text-end">@d.ServiceLifeMonths</td><td class="text-end">@d.DepreciationPercent</td><td class="text-end">@d.ResidualValue.ToString("N2")</td></tr>
+            }
+        </tbody>
+    </table>
+}
+else if (tab == "Карточки МЦ")
+{
+    <table class="table table-sm table-striped">
+        <thead><tr><th>Инв. номер</th><th>Наименование</th><th>Категория</th><th>Единица</th><th>Подразделение</th><th class="text-end">Кол-во</th></tr></thead>
+        <tbody>
+            @foreach (var c in cards)
+            {
+                <tr><td>@c.InventoryNumber</td><td>@c.Name</td><td>@c.Category</td><td>@c.Unit</td><td>@c.Department</td><td class="text-end">@c.Quantity</td></tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private readonly string[] tabs =
+    {
+        "Остатки по подразделению", "Ведомость движения", "Расхождения инвентаризации",
+        "Износ и остаточная стоимость", "Карточки МЦ"
+    };
+    private string tab = "Остатки по подразделению";
+
+    private List<Department> departments = new();
+    private int departmentId;
+    private decimal totalValue;
+    private List<BalanceReportRow>? balances;
+    private List<MovementReportRow> movements = new();
+    private List<VarianceReportRow> variances = new();
+    private List<DepreciationReportRow> depreciation = new();
+    private List<AssetCardRow> cards = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        departments = await Reference.DepartmentsAsync();
+    }
+
+    private async Task SwitchTabAsync(string t)
+    {
+        tab = t;
+        switch (t)
+        {
+            case "Ведомость движения": movements = await ReportSvc.MovementSheetAsync(); break;
+            case "Расхождения инвентаризации": variances = await ReportSvc.VariancesAsync(); break;
+            case "Износ и остаточная стоимость": depreciation = await ReportSvc.DepreciationAsync(); break;
+            case "Карточки МЦ": cards = await ReportSvc.AssetCardsAsync(); break;
+        }
+    }
+
+    private async Task LoadBalancesAsync()
+    {
+        if (departmentId == 0) return;
+        balances = await ReportSvc.BalancesAsync(departmentId);
+        totalValue = await ReportSvc.DepartmentValueAsync(departmentId);
+    }
+}

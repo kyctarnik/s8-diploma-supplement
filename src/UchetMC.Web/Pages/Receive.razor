@@ -1,0 +1,214 @@
+@page "/receive"
+@attribute [Authorize(Roles = AppRoles.Operators)]
+@inject ReferenceService Reference
+@inject MovementService Movement
+
+<PageTitle>Поступление — АИС «УчётМЦ»</PageTitle>
+
+<h1 class="h3 mb-4">Поступление (оприходование)</h1>
+
+@if (loading)
+{
+    <p>Загрузка справочников…</p>
+}
+else
+{
+    <div class="row">
+        <div class="col-lg-7">
+            <EditForm Model="@model"
+                      OnValidSubmit="SubmitAsync">
+                <DataAnnotationsValidator />
+
+                <fieldset class="border rounded p-3 mb-3">
+                    <legend class="w-auto px-2 h6">Документ поступления</legend>
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label class="form-label">Номер</label>
+                            <InputText class="form-control"
+                                       @bind-Value="model.DocumentNumber" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Дата</label>
+                            <InputDate class="form-control"
+                                       @bind-Value="model.DocumentDate" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Поставщик</label>
+                            <InputSelect class="form-select"
+                                         @bind-Value="model.SupplierId">
+                                <option value="0">— не указан —</option>
+                                @foreach (var s in suppliers)
+                                {
+                                    <option value="@s.Id">@s.Name</option>
+                                }
+                            </InputSelect>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Основание</label>
+                            <InputText class="form-control"
+                                       @bind-Value="model.Basis" />
+                        </div>
+                    </div>
+                </fieldset>
+
+                <fieldset class="border rounded p-3 mb-3">
+                    <legend class="w-auto px-2 h6">Позиция и получатель</legend>
+                    <div class="row g-2">
+                        <div class="col-md-12">
+                            <label class="form-label">Материальная ценность</label>
+                            <InputSelect class="form-select"
+                                         @bind-Value="model.AssetId">
+                                <option value="0">— выберите —</option>
+                                @foreach (var a in assets)
+                                {
+                                    <option value="@a.Id">@a.InventoryNumber — @a.Name</option>
+                                }
+                            </InputSelect>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Количество</label>
+                            <InputNumber class="form-control"
+                                         @bind-Value="model.Quantity" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Цена</label>
+                            <InputNumber class="form-control"
+                                         @bind-Value="model.Price" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Подразделение-получатель</label>
+                            <InputSelect class="form-select"
+                                         @bind-Value="model.ToDepartmentId">
+                                <option value="0">— выберите —</option>
+                                @foreach (var d in departments)
+                                {
+                                    <option value="@d.Id">@d.Name</option>
+                                }
+                            </InputSelect>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">МОЛ</label>
+                            <InputSelect class="form-select"
+                                         @bind-Value="model.ResponsiblePersonId">
+                                <option value="0">— выберите —</option>
+                                @foreach (var m in responsiblePersons)
+                                {
+                                    <option value="@m.Id">@m.Employee?.FullName</option>
+                                }
+                            </InputSelect>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Место хранения</label>
+                            <InputSelect class="form-select"
+                                         @bind-Value="model.LocationId">
+                                <option value="0">— не указано —</option>
+                                @foreach (var loc in locations)
+                                {
+                                    <option value="@loc.Id">@loc.Name</option>
+                                }
+                            </InputSelect>
+                        </div>
+                    </div>
+                </fieldset>
+
+                <button class="btn btn-primary"
+                        type="submit"
+                        disabled="@busy">Провести поступление</button>
+            </EditForm>
+        </div>
+
+        <div class="col-lg-5">
+            <OperationResult Message="@message"
+                             Error="@error" />
+        </div>
+    </div>
+}
+
+@code {
+    private bool loading = true;
+    private bool busy;
+    private string? message;
+    private string? error;
+
+    private List<MaterialAsset> assets = new();
+    private List<Department> departments = new();
+    private List<ResponsiblePerson> responsiblePersons = new();
+    private List<StorageLocation> locations = new();
+    private List<Supplier> suppliers = new();
+
+    private readonly ReceiptModel model = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        assets = await Reference.MaterialAssetsAsync();
+        departments = await Reference.DepartmentsAsync();
+        responsiblePersons = await Reference.ActiveResponsiblePersonsAsync();
+        locations = await Reference.StorageLocationsAsync();
+        suppliers = await Reference.SuppliersAsync();
+        loading = false;
+    }
+
+    private async Task SubmitAsync()
+    {
+        message = null; error = null;
+        if (model.AssetId == 0 || model.ToDepartmentId == 0 || model.ResponsiblePersonId == 0)
+        {
+            error = "Выберите МЦ, подразделение-получатель и МОЛ.";
+            return;
+        }
+        busy = true;
+        try
+        {
+            int? documentId = null;
+            // Документ создаётся, если задан номер и поставщик (прямой ввод — права у бухгалтера есть).
+            if (!string.IsNullOrWhiteSpace(model.DocumentNumber) && model.SupplierId > 0)
+            {
+                var document = new ReceiptDocument
+                {
+                    Number = model.DocumentNumber!,
+                    Date = model.DocumentDate,
+                    SupplierId = model.SupplierId,
+                    Basis = model.Basis
+                };
+                await Reference.AddAsync(document);
+                documentId = document.Id;
+
+                await Reference.AddAsync(new ReceiptLine
+                {
+                    DocumentId = document.Id,
+                    AssetId = model.AssetId,
+                    Quantity = model.Quantity,
+                    Price = model.Price
+                });
+            }
+
+            await Movement.ReceiveAsync(
+                model.AssetId, model.Quantity, model.ToDepartmentId, model.ResponsiblePersonId,
+                documentId, model.LocationId == 0 ? null : model.LocationId);
+
+            message = "Поступление проведено. Остаток у получателя увеличен, операция записана в журнал аудита.";
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private sealed class ReceiptModel
+    {
+        public string? DocumentNumber { get; set; }
+        public DateTime DocumentDate { get; set; } = DateTime.Today;
+        public int SupplierId { get; set; }
+        public string? Basis { get; set; }
+        public int AssetId { get; set; }
+        public decimal Quantity { get; set; } = 1;
+        public decimal Price { get; set; }
+        public int ToDepartmentId { get; set; }
+        public int ResponsiblePersonId { get; set; }
+        public int LocationId { get; set; }
+    }
+}

@@ -1,0 +1,68 @@
+# Оркестрация: контейнер СУБД (MS SQL Server 2022) + контейнер приложения.
+# Запуск:   docker compose up -d --build
+# Пароль sa задаётся переменной окружения SA_PASSWORD (или значением по умолчанию).
+#
+# Инициализация БД (один раз после первого запуска контейнера db) — выполнить
+# скрипты курсовой по порядку. Из каталога репозитория:
+#   docker compose --profile init run --rm db-init
+# Скрипты переносятся в контейнер через том ./ -> /scripts.
+
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: uchetmc-db
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${SA_PASSWORD:-Your_password123}"
+      MSSQL_PID: "Developer"
+    ports:
+      - "14333:1433"
+    volumes:
+      - mssql-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q \"SELECT 1\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  # Одноразовая инициализация схемы и данных (профиль init).
+  db-init:
+    image: mcr.microsoft.com/mssql-tools:latest
+    container_name: uchetmc-db-init
+    profiles: ["init"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SA_PASSWORD: "${SA_PASSWORD:-Your_password123}"
+    volumes:
+      - ./:/scripts:ro
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        set -e
+        for f in "Часть_2.sql" "Часть_3.sql" "Часть_4.sql" "Часть_5.sql"; do
+          echo "Выполняется $f";
+          /opt/mssql-tools/bin/sqlcmd -S db -U sa -P "$SA_PASSWORD" -b -i "/scripts/$f";
+        done
+        echo "Инициализация БД завершена.";
+
+  app:
+    build:
+      context: .
+      dockerfile: src/UchetMC.Web/Dockerfile
+    container_name: uchetmc-app
+    environment:
+      # Имя секции с Cyrillic-ключом строки подключения: ConnectionStrings__УчётМЦ
+      ConnectionStrings__УчётМЦ: "Server=db,1433;Database=УчётМЦ;User Id=sa;Password=${SA_PASSWORD:-Your_password123};TrustServerCertificate=True;Encrypt=True;MultipleActiveResultSets=True"
+      ASPNETCORE_ENVIRONMENT: "Production"
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  mssql-data:

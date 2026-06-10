@@ -1,0 +1,9 @@
+bin/
+obj/
+**/bin/
+**/obj/
+.git/
+.gitignore
+.vs/
+*.user
+Отчётные скриншоты работы с БД в SSMS/

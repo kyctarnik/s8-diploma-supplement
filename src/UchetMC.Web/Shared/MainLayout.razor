@@ -1,0 +1,41 @@
+@inherits LayoutComponentBase
+@inject SessionAuthProvider AuthProvider
+@inject NavigationManager Nav
+
+<PageTitle>АИС «УчётМЦ»</PageTitle>
+
+<div class="page">
+    <div class="sidebar">
+        <NavMenu />
+    </div>
+
+    <main>
+        <div class="top-row px-4 d-flex justify-content-end align-items-center gap-3">
+            <AuthorizeView>
+                <Authorized>
+                    <span class="text-muted">
+                        @context.User.FindFirst("FullName")?.Value
+                        <span class="badge bg-secondary ms-1">@context.User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value</span>
+                    </span>
+                    <button class="btn btn-sm btn-outline-danger"
+                            @onclick="SignOutAsync">Выход</button>
+                </Authorized>
+                <NotAuthorized>
+                    <a href="login">Вход</a>
+                </NotAuthorized>
+            </AuthorizeView>
+        </div>
+
+        <article class="content px-4">
+            @Body
+        </article>
+    </main>
+</div>
+
+@code {
+    private async Task SignOutAsync()
+    {
+        await AuthProvider.SignOutAsync();
+        Nav.NavigateTo("/login", forceLoad: false);
+    }
+}

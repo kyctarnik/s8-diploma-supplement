@@ -1,0 +1,267 @@
+@page "/move"
+@attribute [Authorize(Roles = AppRoles.Operators)]
+@inject ReferenceService Reference
+@inject MovementService Movement
+@inject IDbContextFactory<AppDbContext> DbFactory
+
+<PageTitle>Перемещение — АИС «УчётМЦ»</PageTitle>
+
+<h1 class="h3 mb-4">Перемещение между подразделениями</h1>
+
+@if (loading)
+{
+    <p>Загрузка справочников…</p>
+}
+else
+{
+    <div class="row">
+        <div class="col-lg-7">
+            <EditForm Model="@model"
+                      OnValidSubmit="SubmitAsync">
+                <div class="row g-2">
+                    <div class="col-md-6">
+                        <label class="form-label">Шаг 1. Откуда</label>
+                        <InputSelect class="form-select"
+                                     @bind-Value="model.FromDepartmentId"
+                                     @bind-Value:after="OnFromChangedAsync">
+                            <option value="0">— выберите —</option>
+                            @foreach (var d in departments)
+                            {
+                                <option value="@d.Id">@d.Name</option>
+                            }
+                        </InputSelect>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Шаг 2. Материальная ценность</label>
+                        <InputSelect class="form-select"
+                                     @bind-Value="model.AssetId"
+                                     @bind-Value:after="OnAssetChanged"
+                                     disabled="@(model.FromDepartmentId == 0)">
+                            <option value="0">— выберите —</option>
+                            @foreach (var a in availableAssets)
+                            {
+                                <option value="@a.Id">@a.InventoryNumber — @a.Name (остаток: @a.Quantity)</option>
+                            }
+                        </InputSelect>
+                        @if (model.FromDepartmentId != 0 && availableAssets.Count == 0)
+                        {
+                            <div class="form-text text-warning">В выбранном подразделении нет МЦ с остатком.</div>
+                        }
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Количество</label>
+                        <InputNumber class="form-control"
+                                     @bind-Value="model.Quantity"
+                                     disabled="@(model.AssetId == 0)" />
+                        @if (model.AssetId != 0)
+                        {
+                            <div class="form-text">Доступно: @AvailableQuantity</div>
+                        }
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Шаг 3. Куда</label>
+                        <InputSelect class="form-select"
+                                     @bind-Value="model.ToDepartmentId"
+                                     disabled="@(model.AssetId == 0)">
+                            <option value="0">— выберите —</option>
+                            @foreach (var d in departments.Where(d => d.Id != model.FromDepartmentId))
+                            {
+                                <option value="@d.Id">@d.Name</option>
+                            }
+                        </InputSelect>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">МОЛ</label>
+                        <InputSelect class="form-select"
+                                     @bind-Value="model.ResponsiblePersonId"
+                                     disabled="@(model.AssetId == 0)">
+                            <option value="0">— выберите —</option>
+                            @foreach (var m in responsiblePersons)
+                            {
+                                <option value="@m.Id">@m.Employee?.FullName</option>
+                            }
+                        </InputSelect>
+                    </div>
+                </div>
+                <button class="btn btn-primary mt-3"
+                        type="submit"
+                        disabled="@busy">Провести перемещение</button>
+            </EditForm>
+        </div>
+
+        <div class="col-lg-5">
+            <OperationResult Message="@message"
+                             Error="@error" />
+
+            @if (balancesBefore is not null)
+            {
+                <h2 class="h6 mt-3">Остатки по объекту</h2>
+                <table class="table table-sm table-bordered">
+                    <thead>
+                        <tr>
+                            <th>Подразделение</th>
+                            <th class="text-end">До</th>
+                            <th class="text-end">После</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var id in AllBalanceDepartments())
+                        {
+                            <tr>
+                                <td>@DepartmentName(id)</td>
+                                <td class="text-end">@(balancesBefore!.GetValueOrDefault(id))</td>
+                                <td class="text-end">@(balancesAfter!.GetValueOrDefault(id))</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool loading = true;
+    private bool busy;
+    private string? message;
+    private string? error;
+
+    private List<Department> departments = new();
+    private List<ResponsiblePerson> responsiblePersons = new();
+    private List<AvailableAsset> availableAssets = new();
+
+    private Dictionary<int, decimal>? balancesBefore;
+    private Dictionary<int, decimal>? balancesAfter;
+
+    private readonly MoveModel model = new();
+
+    // Доступный остаток выбранной МЦ в подразделении-источнике.
+    private decimal AvailableQuantity =>
+        availableAssets.FirstOrDefault(a => a.Id == model.AssetId)?.Quantity ?? 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        departments = await Reference.DepartmentsAsync();
+        responsiblePersons = await Reference.ActiveResponsiblePersonsAsync();
+        loading = false;
+    }
+
+    // Шаг 1: сменили «Откуда» — сбрасываем выбор и грузим доступные МЦ.
+    private async Task OnFromChangedAsync()
+    {
+        model.AssetId = 0;
+        model.ToDepartmentId = 0;
+        balancesBefore = null;
+        balancesAfter = null;
+        message = null;
+        error = null;
+        await LoadAvailableAsync();
+    }
+
+    // Шаг 2: сменили МЦ — подгоняем количество под доступный остаток.
+    private void OnAssetChanged()
+    {
+        message = null;
+        error = null;
+        if (model.AssetId != 0 && (model.Quantity <= 0 || model.Quantity > AvailableQuantity))
+        {
+            model.Quantity = AvailableQuantity > 0 ? 1 : 0;
+        }
+    }
+
+    // Загрузка МЦ с остатком > 0 в выбранном подразделении-источнике.
+    private async Task LoadAvailableAsync()
+    {
+        if (model.FromDepartmentId == 0)
+        {
+            availableAssets = new();
+            return;
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        availableAssets = await db.Balances
+            .Where(o => o.DepartmentId == model.FromDepartmentId && o.Quantity > 0)
+            .Join(db.MaterialAssets,
+                  o => o.AssetId,
+                  a => a.Id,
+                  (o, a) => new AvailableAsset
+                  {
+                      Id = a.Id,
+                      InventoryNumber = a.InventoryNumber,
+                      Name = a.Name,
+                      Quantity = o.Quantity
+                  })
+            .OrderBy(x => x.Name)
+            .ToListAsync();
+    }
+
+    private async Task SubmitAsync()
+    {
+        message = null; error = null; balancesAfter = null;
+
+        if (model.FromDepartmentId == 0) { error = "Сначала выберите подразделение «Откуда»."; return; }
+        if (model.AssetId == 0) { error = "Выберите материальную ценность."; return; }
+        if (model.ToDepartmentId == 0) { error = "Выберите подразделение «Куда»."; return; }
+        if (model.FromDepartmentId == model.ToDepartmentId) { error = "Подразделения «Откуда» и «Куда» должны отличаться."; return; }
+        if (model.ResponsiblePersonId == 0) { error = "Выберите МОЛ."; return; }
+        if (model.Quantity <= 0) { error = "Количество должно быть больше нуля."; return; }
+        if (model.Quantity > AvailableQuantity) { error = $"Недостаточно остатка: доступно {AvailableQuantity}."; return; }
+
+        busy = true;
+        try
+        {
+            balancesBefore = await BalancesAsync(model.AssetId);
+            await Movement.MoveAsync(model.AssetId, model.Quantity, model.FromDepartmentId, model.ToDepartmentId, model.ResponsiblePersonId);
+            balancesAfter = await BalancesAsync(model.AssetId);
+            message = "Перемещение проведено. Остатки пересчитаны (минус у источника, плюс у получателя).";
+
+            // Обновляем список доступных МЦ источника; снимаем выбор, если остаток обнулился.
+            await LoadAvailableAsync();
+            if (availableAssets.All(a => a.Id != model.AssetId))
+            {
+                model.AssetId = 0;
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            balancesBefore = null;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task<Dictionary<int, decimal>> BalancesAsync(int assetId)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        return await db.Balances.Where(o => o.AssetId == assetId)
+            .ToDictionaryAsync(o => o.DepartmentId, o => o.Quantity);
+    }
+
+    private IEnumerable<int> AllBalanceDepartments() =>
+        (balancesBefore?.Keys ?? Enumerable.Empty<int>())
+        .Union(balancesAfter?.Keys ?? Enumerable.Empty<int>())
+        .Distinct();
+
+    private string DepartmentName(int id) =>
+        departments.FirstOrDefault(p => p.Id == id)?.Name ?? id.ToString();
+
+    private sealed class MoveModel
+    {
+        public int AssetId { get; set; }
+        public decimal Quantity { get; set; } = 1;
+        public int FromDepartmentId { get; set; }
+        public int ToDepartmentId { get; set; }
+        public int ResponsiblePersonId { get; set; }
+    }
+
+    private sealed class AvailableAsset
+    {
+        public int Id { get; set; }
+        public string InventoryNumber { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public decimal Quantity { get; set; }
+    }
+}

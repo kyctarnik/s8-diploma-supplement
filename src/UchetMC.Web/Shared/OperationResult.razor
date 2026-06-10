@@ -1,0 +1,17 @@
+@if (!string.IsNullOrEmpty(Message))
+{
+	<div class="alert alert-success">@Message</div>
+}
+@if (!string.IsNullOrEmpty(Error))
+{
+	<div class="alert alert-danger">
+		<strong>Операция отклонена.</strong>
+		<div class="small mt-1">@Error</div>
+	</div>
+}
+
+@code {
+	// Унифицированный вывод результата операции и ошибок СУБД (THROW/RAISERROR).
+	[Parameter] public string? Message { get; set; }
+	[Parameter] public string? Error { get; set; }
+}

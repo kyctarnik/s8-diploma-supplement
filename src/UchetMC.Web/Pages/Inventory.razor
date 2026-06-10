@@ -1,0 +1,230 @@
+@page "/inventory"
+@attribute [Authorize(Roles = $"{AppRoles.Administrator},{AppRoles.Accountant},{AppRoles.ResponsiblePerson}")]
+@inject ReferenceService Reference
+@inject InventoryService InventorySvc
+
+<PageTitle>Инвентаризация — АИС «УчётМЦ»</PageTitle>
+
+<h1 class="h3 mb-4">Инвентаризация</h1>
+
+@if (loading)
+{
+    <p>Загрузка справочников…</p>
+}
+else
+{
+    <OperationResult Message="@message"
+                     Error="@error" />
+
+    @if (currentInventoryId == 0)
+    {
+        <div class="card mb-4">
+            <div class="card-body">
+                <h2 class="h6">Создание инвентаризации</h2>
+                <EditForm Model="@createModel"
+                          OnValidSubmit="CreateInventoryAsync">
+                    <div class="row g-2">
+                        <div class="col-md-4">
+                            <label class="form-label">Номер</label>
+                            <InputText class="form-control"
+                                       @bind-Value="createModel.Number" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Дата начала</label>
+                            <InputDate class="form-control"
+                                       @bind-Value="createModel.StartDate" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Подразделение</label>
+                            <InputSelect class="form-select"
+                                         @bind-Value="createModel.DepartmentId">
+                                <option value="0">— выберите —</option>
+                                @foreach (var d in departments)
+                                {
+                                    <option value="@d.Id">@d.Name</option>
+                                }
+                            </InputSelect>
+                        </div>
+                    </div>
+                    <button class="btn btn-primary mt-3"
+                            type="submit">Создать и начать ввод</button>
+                </EditForm>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h2 class="h6 mb-0">Инвентаризация № @currentNumber (ввод строк)</h2>
+            <div>
+                <button class="btn btn-sm btn-success"
+                        @onclick="CloseInventoryAsync">Завершить</button>
+                <button class="btn btn-sm btn-outline-secondary"
+                        @onclick="Reset">Новая</button>
+            </div>
+        </div>
+
+        <div class="card mb-3">
+            <div class="card-body">
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-7">
+                        <label class="form-label">Материальная ценность</label>
+                        <select class="form-select"
+                                @bind="lineModel.AssetId">
+                            <option value="0">— выберите —</option>
+                            @foreach (var a in assets)
+                            {
+                                <option value="@a.Id">@a.InventoryNumber — @a.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">Количество (факт)</label>
+                        <input type="number"
+                               step="0.001"
+                               class="form-control"
+                               @bind="lineModel.ActualQuantity" />
+                    </div>
+                    <div class="col-md-2">
+                        <button class="btn btn-primary w-100"
+                                @onclick="AddLineAsync">Добавить</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <h2 class="h6">Ведомость расхождений</h2>
+        <table class="table table-sm table-bordered">
+            <thead>
+                <tr>
+                    <th>Инв. номер</th>
+                    <th>Наименование</th>
+                    <th class="text-end">Учёт</th>
+                    <th class="text-end">Факт</th>
+                    <th class="text-end">Расхождение</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (lines.Count == 0)
+                {
+                    <tr>
+                        <td colspan="5"
+                            class="text-muted">Строк пока нет.</td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var line in lines)
+                    {
+                        <tr class="@(line.Variance != 0 ? "table-warning" : null)">
+                            <td>@line.Asset?.InventoryNumber</td>
+                            <td>@line.Asset?.Name</td>
+                            <td class="text-end">@line.AccountedQuantity</td>
+                            <td class="text-end">@line.ActualQuantity</td>
+                            <td class="text-end">@line.Variance</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    }
+}
+
+@code {
+    private bool loading = true;
+    private string? message;
+    private string? error;
+
+    private int currentInventoryId;
+    private string? currentNumber;
+
+    private List<Department> departments = new();
+    private List<MaterialAsset> assets = new();
+    private List<InventoryLine> lines = new();
+
+    private readonly CreateModel createModel = new();
+    private readonly LineModel lineModel = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        departments = await Reference.DepartmentsAsync();
+        assets = await Reference.MaterialAssetsAsync();
+        loading = false;
+    }
+
+    private async Task CreateInventoryAsync()
+    {
+        message = null; error = null;
+        if (createModel.DepartmentId == 0 || string.IsNullOrWhiteSpace(createModel.Number))
+        {
+            error = "Укажите номер и подразделение.";
+            return;
+        }
+        try
+        {
+            currentInventoryId = await InventorySvc.CreateAsync(createModel.Number, createModel.StartDate, createModel.DepartmentId);
+            currentNumber = createModel.Number;
+            lines = new();
+            message = "Инвентаризация создана. Введите фактические количества по строкам.";
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task AddLineAsync()
+    {
+        message = null; error = null;
+        if (lineModel.AssetId == 0)
+        {
+            error = "Выберите материальную ценность.";
+            return;
+        }
+        try
+        {
+            await InventorySvc.AddLineAsync(currentInventoryId, lineModel.AssetId, lineModel.ActualQuantity);
+            lines = await InventorySvc.LinesAsync(currentInventoryId);
+            lineModel.AssetId = 0;
+            lineModel.ActualQuantity = 0;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task CloseInventoryAsync()
+    {
+        try
+        {
+            await InventorySvc.CloseAsync(currentInventoryId, DateTime.Today);
+            message = $"Инвентаризация № {currentNumber} завершена.";
+            Reset();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private void Reset()
+    {
+        currentInventoryId = 0;
+        currentNumber = null;
+        lines = new();
+    }
+
+    private sealed class CreateModel
+    {
+        public string Number { get; set; } = $"ИНВ-{DateTime.Today:yyyy}-";
+        public DateTime StartDate { get; set; } = DateTime.Today;
+        public int DepartmentId { get; set; }
+    }
+
+    private sealed class LineModel
+    {
+        public int AssetId { get; set; }
+        public decimal ActualQuantity { get; set; }
+    }
+}

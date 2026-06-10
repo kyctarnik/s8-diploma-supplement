@@ -1,0 +1,81 @@
+@page "/audit"
+@attribute [Authorize(Roles = $"{AppRoles.Administrator},{AppRoles.Accountant},{AppRoles.Auditor}")]
+@inject ReportService Reports
+
+<PageTitle>Журнал аудита — АИС «УчётМЦ»</PageTitle>
+
+<h1 class="h3 mb-4">Журнал аудита</h1>
+
+<div class="row g-2 align-items-end mb-3">
+    <div class="col-md-3">
+        <label class="form-label">С даты</label>
+        <input type="date"
+               class="form-control"
+               @bind="from" />
+    </div>
+    <div class="col-md-3">
+        <label class="form-label">По дату</label>
+        <input type="date"
+               class="form-control"
+               @bind="to" />
+    </div>
+    <div class="col-md-3">
+        <label class="form-label">Таблица</label>
+        <input class="form-control"
+               placeholder="например, ДвижениеМЦ"
+               @bind="tableName" />
+    </div>
+    <div class="col-md-3">
+        <button class="btn btn-primary"
+                @onclick="RefreshAsync">Показать</button>
+    </div>
+</div>
+
+<table class="table table-sm table-striped">
+    <thead>
+        <tr>
+            <th>№</th>
+            <th>Дата/время</th>
+            <th>Таблица</th>
+            <th>Операция</th>
+            <th>Новое значение</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (entries.Count == 0)
+        {
+            <tr>
+                <td colspan="5"
+                    class="text-muted">Записей нет.</td>
+            </tr>
+        }
+        else
+        {
+            @foreach (var e in entries)
+            {
+                <tr>
+                    <td>@e.EntryId</td>
+                    <td>@e.Timestamp.ToString("dd.MM.yyyy HH:mm:ss")</td>
+                    <td>@e.TableName</td>
+                    <td>@e.Operation</td>
+                    <td><code class="small">@e.NewValue</code></td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+@code {
+    private DateTime? from;
+    private DateTime? to;
+    private string? tableName;
+    private List<AuditEntry> entries = new();
+
+    protected override async Task OnInitializedAsync() => await RefreshAsync();
+
+    private async Task RefreshAsync()
+    {
+        var tableFilter = string.IsNullOrWhiteSpace(tableName) ? null : tableName.Trim();
+        entries = await Reports.GetAuditAsync(from, to, tableFilter);
+    }
+}
